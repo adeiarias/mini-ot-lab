@@ -1,0 +1,40 @@
+<!doctype html><html lang=es-es><head><meta name=generator content="Hugo 0.161.1"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Mini-OT Lab</title><meta name=description content="Laboratorio IoT/OT educativo para practicar ciberseguridad industrial"><link rel=stylesheet href=/mini-ot-lab/css/style.css><link rel=alternate type=application/rss+xml href=https://adeiarias.github.io/mini-ot-lab/index.xml title="Mini-OT Lab"></head><body><header class=site-header><div class=container><a href=/ class=site-title>Mini-OT Lab</a><nav class=site-nav><a href=/mini-ot-lab/>Inicio</a>
+<a href=/mini-ot-lab/about/>Sobre el proyecto</a>
+<a href=/mini-ot-lab/posts/>Posts</a></nav></div></header><main class=site-main><div class=container><div class=homepage-content><h2 id=qué-es-mini-ot-lab>¿Qué es Mini-OT Lab?</h2><p>Un <strong>laboratorio educativo de ciberseguridad industrial</strong> construido desde cero con hardware real, cloud y mobile. Su objetivo: entender cómo atacar y defender sistemas IoT/OT de una manera práctica, documentada y reproducible.</p><p>Este blog documenta todo el proceso: desde la soldadura del primer cable hasta el análisis forense del firmware comprometido.</p><h3 id=serie-completa>Serie completa</h3><ol><li><a href=/posts/01-introduccion/>Introducción: por qué necesitamos laboratorios OT/IoT</a></li><li><a href=/posts/02-arquitectura/>Arquitectura del laboratorio</a></li><li><a href=/posts/03-fase-a-hardware/>Fase A: Hardware standalone con ESP32</a></li><li><a href=/posts/04-fase-b-azure/>Fase B: Conectando a Azure IoT Hub</a></li><li><a href=/posts/05-fase-c-android/>Fase C: App Android con BLE y Cloud</a></li><li><a href=/posts/06-fase-d-red-team/>Fase D: Red Team — Ataques reales</a></li><li><a href=/posts/07-fase-e-blue-team/>Fase E: Blue Team — Hardening y defensa</a></li></ol><blockquote><p>⚠️ <strong>Disclaimer</strong>: Todo el contenido de esta serie es exclusivamente para fines educativos y de investigación. No utilices estas técnicas en sistemas sin autorización explícita.</p></blockquote></div><h2>Últimos posts</h2><article class=post-preview><h3><a href=/mini-ot-lab/posts/07-fase-e-blue-team/>Fase E: Blue Team — Hardening y defensa del laboratorio IoT</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>blue-team</span>
+<span class=tag>hardening</span>
+<span class=tag>x509</span>
+<span class=tag>ble</span>
+<span class=tag>cert-pinning</span>
+<span class=tag>defense</span></span></div><p>Cerramos todos los vectores de ataque descubiertos en la Fase D: migración a X.509, cert pinning en Android, BLE secure pairing, validación de inputs, y hardening del MikroTik.</p><a href=/mini-ot-lab/posts/07-fase-e-blue-team/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/06-fase-d-red-team/>Fase D: Red Team — Ataques reales contra un laboratorio IoT</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>red-team</span>
+<span class=tag>pentesting</span>
+<span class=tag>firmware</span>
+<span class=tag>ble</span>
+<span class=tag>mqtt</span>
+<span class=tag>mitm</span>
+<span class=tag>sas</span></span></div><p>Ejecutamos cinco vectores de ataque reales contra nuestro propio laboratorio: extracción de firmware, sniffing BLE con nRF52840, MITM MQTT, replay de tokens SAS y VLAN hopping. Con PoCs funcionales y hallazgos documentados.</p><a href=/mini-ot-lab/posts/06-fase-d-red-team/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/05-fase-c-android/>Fase C: App Android con BLE y Cloud</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>android</span>
+<span class=tag>kotlin</span>
+<span class=tag>jetpack-compose</span>
+<span class=tag>ble</span>
+<span class=tag>azure</span></span></div><p>Construimos una app Android con Jetpack Compose que controla el proceso industrial vía BLE local y Azure IoT Hub. Gauges circulares, scan de dispositivos, comandos C2D y un bug de Compose que casi rompe todo.</p><a href=/mini-ot-lab/posts/05-fase-c-android/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/04-fase-b-azure/>Fase B: Conectando a Azure IoT Hub</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>azure</span>
+<span class=tag>iot-hub</span>
+<span class=tag>mqtt</span>
+<span class=tag>sas</span>
+<span class=tag>cloud</span></span></div><p>Conectamos el ESP32 a Azure IoT Hub, enviamos telemetría real y recibimos comandos C2D. Documentamos el bug del SAS token, creamos scripts de automatización y probamos end-to-end.</p><a href=/mini-ot-lab/posts/04-fase-b-azure/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/03-fase-a-hardware/>Fase A: Hardware standalone con ESP32</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>esp32</span>
+<span class=tag>hardware</span>
+<span class=tag>firmware</span>
+<span class=tag>platformio</span>
+<span class=tag>iot</span></span></div><p>Construimos el nodo edge desde cero: un ESP32 que simula un proceso industrial completo con sensores, actuadores virtuales, lógica de safety y BLE. Sin Arduino externo, sin relés, sin motores físicos.</p><a href=/mini-ot-lab/posts/03-fase-a-hardware/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/02-arquitectura/>Arquitectura del laboratorio</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>arquitectura</span>
+<span class=tag>azure</span>
+<span class=tag>esp32</span>
+<span class=tag>android</span>
+<span class=tag>mitre</span></span></div><p>Diagramas de red, flujo de datos, comunicaciones BLE/MQTT, y matriz de ataque con MITRE ATT&amp;CK for ICS.</p><a href=/mini-ot-lab/posts/02-arquitectura/ class=read-more>Leer más →</a></article><article class=post-preview><h3><a href=/mini-ot-lab/posts/01-introduccion/>Introducción: Por qué necesitamos laboratorios OT/IoT</a></h3><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-tags><span class=tag>iot</span>
+<span class=tag>ot</span>
+<span class=tag>ciberseguridad</span>
+<span class=tag>introduccion</span></span></div><p>¿Por qué construir un laboratorio IoT/OT desde cero? La brecha entre la teoría de la ciberseguridad industrial y la práctica real es abismal. Este post explica la motivación detrás del proyecto.</p><a href=/mini-ot-lab/posts/01-introduccion/ class=read-more>Leer más →</a></article></div></main><footer class=site-footer><div class=container><p>Mini-OT Lab — Laboratorio IoT/OT educativo</p><p class=small>Generado con <a href=https://gohugo.io>Hugo</a></p></div></footer></body></html>

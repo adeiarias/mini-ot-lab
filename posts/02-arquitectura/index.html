@@ -1,0 +1,91 @@
+<!doctype html><html lang=es-es><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Arquitectura del laboratorio | Mini-OT Lab</title><meta name=description content="Laboratorio IoT/OT educativo para practicar ciberseguridad industrial"><link rel=stylesheet href=/mini-ot-lab/css/style.css></head><body><header class=site-header><div class=container><a href=/ class=site-title>Mini-OT Lab</a><nav class=site-nav><a href=/mini-ot-lab/>Inicio</a>
+<a href=/mini-ot-lab/about/>Sobre el proyecto</a>
+<a href=/mini-ot-lab/posts/>Posts</a></nav></div></header><main class=site-main><div class=container><article class=post><header class=post-header><h1 class=post-title>Arquitectura del laboratorio</h1><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-author>por Mini-OT Lab</span><div class=post-tags><span class=tag>arquitectura</span>
+<span class=tag>azure</span>
+<span class=tag>esp32</span>
+<span class=tag>android</span>
+<span class=tag>mitre</span></div></div></header><div class=post-content><h2 id=visión-general>Visión general</h2><p>El Mini-OT Lab es un sistema de control de proceso simplificado con tres capas de comunicación:</p><ol><li><strong>Edge</strong> (ESP32): Sensores, actuadores, lógica de safety.</li><li><strong>Cloud</strong> (Azure IoT Hub): Telemetría, comandos C2D, device twin.</li><li><strong>Mobile</strong> (Android): Control local BLE y dashboard cloud.</li></ol><pre tabindex=0><code>┌─────────────────────────────────────────────────────────────────────┐
+│                           DISPOSITIVO MÓVIL                          │
+│  ┌──────────────┐  ┌──────────────┐                                  │
+│  │  Control BLE │  │ Dashboard    │                                  │
+│  │  (GATT)      │  │ Cloud (REST) │                                  │
+│  └──────┬───────┘  └──────┬───────┘                                  │
+└─────────┼─────────────────┼──────────────────────────────────────────┘
+          │                 │
+          │ BLE             │ HTTPS (MQTT no soportado nativamente)
+          │ 2.4 GHz         │
+┌─────────┼─────────────────┼──────────────────────────────────────────┐
+│         │                 │                                          │
+│  ┌──────▼──────┐  ┌──────▼────────┐     ┌──────────────┐           │
+│  │  Servicio   │  │   WiFi +      │     │   Safety     │           │
+│  │  BLE GATT   │  │   MQTT/TLS    │────▶│   Logic      │           │
+│  │             │  │   (8883)      │     │              │           │
+│  └──────┬──────┘  └───────────────┘     └──────────────┘           │
+│         │                                                          │
+│  ┌──────▼──────┐  ┌──────────────┐     ┌──────────────┐           │
+│  │  Sensores   │  │  Actuadores  │     │  LED Status  │           │
+│  │  (HC-SR04)  │  │  (Virtual)   │     │  (GPIO 2)    │           │
+│  │  Nivel      │  │  Fan, Pump   │     │              │           │
+│  └─────────────┘  └──────────────┘     └──────────────┘           │
+│                                                                    │
+│                         ESP32 DevKit V1                            │
+└────────────────────────────────────────────────────────────────────┘
+                              │
+                              │ MQTT over TLS (port 8883)
+                              │ setInsecure() = NO valida certificado
+                              │
+                    ┌─────────▼──────────┐
+                    │   Azure IoT Hub    │
+                    │  (Tier F1 — Free)  │
+                    │                    │
+                    │  · Telemetría      │
+                    │  · C2D Messages    │
+                    │  · Device Twin     │
+                    │  · Direct Methods  │
+                    └────────────────────┘
+                              │
+                              │ Internet
+                              │
+                    ┌─────────▼──────────┐
+                    │     MikroTik       │
+                    │   Router/Switch    │
+                    │                    │
+                    │  · VLANs           │
+                    │  · Firewall        │
+                    │  · WiFi AP         │
+                    └────────────────────┘
+</code></pre><h2 id=componentes-detallados>Componentes detallados</h2><h3 id=edge-esp32-standalone>Edge: ESP32 Standalone</h3><p>Decidimos usar <strong>solo un ESP32 DevKit V1</strong>, sin Arduino externo ni relés físicos. Esto simplifica el hardware pero mantiene toda la complejidad del software:</p><ul><li><strong>Sensores</strong>: HC-SR04 opcional (GPIO 5/18) o simulación por software.</li><li><strong>Actuadores</strong>: Virtualizados (<code>fanOn</code>, <code>pumpOn</code>). El LED interno (GPIO 2) actúa como feedback visual.</li><li><strong>Safety</strong>: Failsafe tras 30s de bomba activa, cooldown de 10s, modo AUTO con lógica de control.</li><li><strong>Comunicación</strong>: BLE server + WiFi STA + MQTT client.</li></ul><h3 id=cloud-azure-iot-hub>Cloud: Azure IoT Hub</h3><p>La autenticación usa <strong>SAS tokens</strong> (Shared Access Signature) generados en el ESP32 con HMAC-SHA256:</p><pre tabindex=0><code>Resource URI: {hub}.azure-devices.net/devices/{deviceId}
+StringToSign: {resourceUri}\n{expiry}
+Signature:    HMAC-SHA256(base64_decode(key), stringToSign)
+Token:        SharedAccessSignature sr={uri}&amp;sig={sig}&amp;se={expiry}
+</code></pre><p><strong>Topics MQTT</strong>:</p><ul><li><code>devices/{id}/messages/events/</code> → Telemetría (publish)</li><li><code>devices/{id}/messages/devicebound/#</code> → Comandos C2D (subscribe)</li><li><code>$iothub/methods/POST/#</code> → Direct Methods (subscribe)</li></ul><h3 id=mobile-android-app>Mobile: Android App</h3><p>La app tiene dos modos de operación:</p><table><thead><tr><th>Modo</th><th>Protocolo</th><th>Latencia</th><th>Uso</th></tr></thead><tbody><tr><td><strong>BLE Local</strong></td><td>GATT</td><td>~50ms</td><td>Control directo cuando estás cerca del dispositivo</td></tr><tr><td><strong>Cloud</strong></td><td>REST API</td><td>~200-500ms</td><td>Control remoto desde cualquier lugar</td></tr></tbody></table><p><strong>UUIDs BLE</strong>:</p><ul><li>Service: <code>4fafc201-1fb5-459e-8fcc-c5c9c331914b</code></li><li>Notify (Telemetría): <code>6e400003-b5a3-f393-e0a9-e50e24dcca9e</code></li><li>Write (Comandos): <code>6e400002-b5a3-f393-e0a9-e50e24dcca9e</code></li></ul><h2 id=flujo-de-datos>Flujo de datos</h2><h3 id=telemetría-esp32--azure>Telemetría (ESP32 → Azure)</h3><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-json data-lang=json><span style=display:flex><span>{
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;timestamp&#34;</span>: <span style=color:#ae81ff>1714645200000</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;deviceId&#34;</span>: <span style=color:#e6db74>&#34;mini-ot-esp32-01&#34;</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;sensors&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;tank_level_cm&#34;</span>: <span style=color:#ae81ff>15.3</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;temperature_c&#34;</span>: <span style=color:#ae81ff>24.5</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;humidity_pct&#34;</span>: <span style=color:#ae81ff>55.2</span>
+</span></span><span style=display:flex><span>  },
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;actuators&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;fan_on&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;pump_on&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;led_status&#34;</span>: <span style=color:#e6db74>&#34;green&#34;</span>
+</span></span><span style=display:flex><span>  },
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;safety&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;mode&#34;</span>: <span style=color:#e6db74>&#34;AUTO&#34;</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;failsafe&#34;</span>: <span style=color:#66d9ef>false</span>
+</span></span><span style=display:flex><span>  }
+</span></span><span style=display:flex><span>}
+</span></span></code></pre></div><p>Publicado cada 5 segundos vía MQTT.</p><h3 id=comando-c2d-azure--esp32>Comando C2D (Azure → ESP32)</h3><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-json data-lang=json><span style=display:flex><span>{
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;type&#34;</span>: <span style=color:#e6db74>&#34;set_actuators&#34;</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;fan&#34;</span>: <span style=color:#66d9ef>true</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;pump&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;auto&#34;</span>: <span style=color:#66d9ef>false</span>
+</span></span><span style=display:flex><span>}
+</span></span></code></pre></div><p>El ESP32 recibe el mensaje en el callback MQTT y actualiza los actuadores.</p><h3 id=comando-ble-android--esp32>Comando BLE (Android → ESP32)</h3><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-json data-lang=json><span style=display:flex><span>{
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;fan&#34;</span>: <span style=color:#66d9ef>true</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;pump&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;mode&#34;</span>: <span style=color:#e6db74>&#34;MANUAL&#34;</span>
+</span></span><span style=display:flex><span>}
+</span></span></code></pre></div><p>Escrito directamente en la characteristic GATT de comandos.</p><h2 id=matriz-de-ataque-mitre-attck-for-ics>Matriz de ataque: MITRE ATT&amp;CK for ICS</h2><table><thead><tr><th>Táctica</th><th>Técnica</th><th>Vector en Mini-OT</th><th>Severidad</th></tr></thead><tbody><tr><td><strong>Initial Access</strong></td><td>T0865 — Exploit via Radio</td><td>BLE sin pairing: cualquiera puede conectar</td><td>Alta</td></tr><tr><td><strong>Initial Access</strong></td><td>T0866 — Exploitation for Client Execution</td><td>MITM MQTT vía <code>setInsecure()</code></td><td>Crítica</td></tr><tr><td><strong>Credential Access</strong></td><td>T0898 — Credentials from Password Stores</td><td>Extracción de firmware con <code>esptool.py</code></td><td>Crítica</td></tr><tr><td><strong>Lateral Movement</strong></td><td>T0886 — Remote Services</td><td>SAS token replay entre dispositivos</td><td>Media</td></tr><tr><td><strong>Collection</strong></td><td>T0802 — Screen Capture</td><td>Sniffing BLE con nRF Sniffer</td><td>Alta</td></tr><tr><td><strong>Command and Control</strong></td><td>T0869 — Standard Application Layer Protocol</td><td>MQTT interceptado por MITM</td><td>Crítica</td></tr><tr><td><strong>Impact</strong></td><td>T0831 — Manipulate I/O</td><td>Comandos C2D/BLE sin autorización adicional</td><td>Alta</td></tr><tr><td><strong>Impact</strong></td><td>T0836 — Modify Parameter</td><td>Device Twin modificado para cambiar setpoints</td><td>Media</td></tr></tbody></table><h2 id=decisiones-de-diseño-intencionalmente-inseguras>Decisiones de diseño intencionalmente inseguras</h2><p>Para que el laboratorio sea útil desde el punto de vista de seguridad, tomamos decisiones deliberadamente vulnerables:</p><table><thead><tr><th>Decisión</th><th>Por qué es insegura</th><th>Qué aprendemos</th></tr></thead><tbody><tr><td><code>wifiClient.setInsecure()</code></td><td>No valida el certificado de Azure</td><td>Cómo funciona un MITM TLS y por qué el cert pinning es crítico</td></tr><tr><td>SAS tokens de 1h sin rotación</td><td>Token capturable y reusable</td><td>Por qué X.509 + DPS es mejor para producción</td></tr><tr><td>BLE sin pairing</td><td>Cualquiera en rango se conecta</td><td>Cómo implementar LE Secure Connections</td></tr><tr><td>Credenciales en código fuente</td><td>Se extraen con <code>strings</code></td><td>Cómo usar secure boot y encrypted flash</td></tr><tr><td>Safety solo en software</td><td>Si comprometes el firmware, comprometes la safety</td><td>Defense in depth: safety hardware + software</td></tr></tbody></table><h2 id=qué-sigue>¿Qué sigue?</h2><p>Con la arquitectura clara, el siguiente paso es construir el hardware y el firmware. Veremos cómo un ESP32 puede simular un proceso industrial completo con solo un LED interno y un par de líneas de código.</p><blockquote><p><strong>Próximo post</strong>: <a href=/posts/03-fase-a-hardware/>Fase A: Hardware standalone con ESP32</a> — Del esquemático al <code>main.cpp</code>, pasando por el primer bug de timing.</p></blockquote></div><div class=post-series><p><strong>Serie:</strong> Mini-OT Lab</p></div></article></div></main><footer class=site-footer><div class=container><p>Mini-OT Lab — Laboratorio IoT/OT educativo</p><p class=small>Generado con <a href=https://gohugo.io>Hugo</a></p></div></footer></body></html>

@@ -1,0 +1,84 @@
+<!doctype html><html lang=es-es><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Fase B: Conectando a Azure IoT Hub | Mini-OT Lab</title><meta name=description content="Laboratorio IoT/OT educativo para practicar ciberseguridad industrial"><link rel=stylesheet href=/mini-ot-lab/css/style.css></head><body><header class=site-header><div class=container><a href=/ class=site-title>Mini-OT Lab</a><nav class=site-nav><a href=/mini-ot-lab/>Inicio</a>
+<a href=/mini-ot-lab/about/>Sobre el proyecto</a>
+<a href=/mini-ot-lab/posts/>Posts</a></nav></div></header><main class=site-main><div class=container><article class=post><header class=post-header><h1 class=post-title>Fase B: Conectando a Azure IoT Hub</h1><div class=post-meta><time datetime=2026-05-02>2 de May de 2026</time>
+<span class=post-author>por Mini-OT Lab</span><div class=post-tags><span class=tag>azure</span>
+<span class=tag>iot-hub</span>
+<span class=tag>mqtt</span>
+<span class=tag>sas</span>
+<span class=tag>cloud</span></div></div></header><div class=post-content><h2 id=el-objetivo>El objetivo</h2><p>Un ESP32 aislado es interesante, pero un ESP32 que habla con la nube es un <strong>sistema distribuido real</strong>. Esta fase conecta nuestro proceso industrial virtualizado a Azure IoT Hub para:</p><ol><li>Enviar telemetría JSON cada 5 segundos.</li><li>Recibir comandos Cloud-to-Device (C2D).</li><li>Responder a Direct Methods.</li><li>Todo autenticado con SAS tokens generados en el dispositivo.</li></ol><h2 id=arquitectura-de-conexión>Arquitectura de conexión</h2><pre tabindex=0><code>┌──────────────┐      MQTT/TLS:8883      ┌──────────────────┐
+│    ESP32     │ ───────────────────────▶ │  Azure IoT Hub   │
+│              │  SharedAccessSignature   │  (Tier F1 - Free)│
+│ · WiFi STA   │                          │                  │
+│ · NTP sync   │ ◀─────────────────────── │ · Telemetry      │
+│ · SAS gen    │      C2D Messages        │ · C2D Commands   │
+└──────────────┘                          │ · Device Twin    │
+                                          └──────────────────┘
+</code></pre><h2 id=recursos-en-azure>Recursos en Azure</h2><p>Creamos todo vía Azure CLI con un solo script:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span>./azure/create-resources.sh
+</span></span></code></pre></div><p>Este script automatiza:</p><ol><li>Grupo de recursos (<code>mini-ot-lab-rg</code>).</li><li>IoT Hub en tier F1 (gratis, 1 por suscripción).</li><li>Registro del dispositivo <code>mini-ot-esp32-01</code> con autenticación SAS.</li><li>Extracción de la Primary Key y generación de <code>azure/iot-config.env</code>.</li></ol><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span><span style=color:#75715e># Ejecutar con Azure CLI logueado</span>
+</span></span><span style=display:flex><span>az login
+</span></span><span style=display:flex><span>cd azure/
+</span></span><span style=display:flex><span>./create-resources.sh
+</span></span></code></pre></div><p>Output típico:</p><pre tabindex=0><code>✓ RECURSOS CREADOS EXITOSAMENTE
+
+Pega estos valores en firmware/esp32-gateway/src/main.cpp:
+
+  const char* IOTHUB_HOSTNAME = &#34;miniothub-XXXXXX.azure-devices.net&#34;;
+  const char* DEVICE_KEY      = &#34;xY7abc...123==&#34;;
+  const char* DEVICE_ID       = &#34;mini-ot-esp32-01&#34;;
+</code></pre><h2 id=autenticación-sas-cómo-funciona>Autenticación SAS: cómo funciona</h2><p>Azure IoT Hub soporta tres métodos de autenticación:</p><table><thead><tr><th>Método</th><th>Dónde se usa</th><th>Seguridad</th></tr></thead><tbody><tr><td><strong>SAS</strong> (Shared Access Signature)</td><td>Desarrollo, prototipos</td><td>Media. Token de 1h, rotación manual.</td></tr><tr><td><strong>X.509 individual</strong></td><td>Producción</td><td>Alta. Certificado por dispositivo.</td></tr><tr><td><strong>X.509 + DPS</strong></td><td>Producción a escala</td><td>Muy alta. Auto-provisionamiento seguro.</td></tr></tbody></table><p>Para esta fase usamos SAS. El ESP32 genera el token con este algoritmo:</p><pre tabindex=0><code>1. expiry = time(nullptr) + 3600
+2. resourceUri = &#34;{hub}.azure-devices.net/devices/{deviceId}&#34;
+3. stringToSign = &#34;{resourceUri}\n{expiry}&#34;
+4. decodedKey = base64_decode(DEVICE_KEY)
+5. signature = base64_encode(HMAC-SHA256(decodedKey, stringToSign))
+6. token = &#34;SharedAccessSignature sr={resourceUri}&amp;sig={signature}&amp;se={expiry}&#34;
+</code></pre><h3 id=el-bug-que-nos-volvió-locos>El bug que nos volvió locos</h3><p>Durante horas, el ESP32 devolvía <code>rc=5</code> (Connection refused, not authorized) al conectar MQTT. Revisamos la key, el hostname, el device ID&mldr; todo parecía correcto.</p><p>El problema estaba en esta línea:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-cpp data-lang=cpp><span style=display:flex><span><span style=color:#75715e>// BUG: millis() empieza en 0 al encender el ESP32
+</span></span></span><span style=display:flex><span><span style=color:#66d9ef>long</span> expiry <span style=color:#f92672>=</span> (millis() <span style=color:#f92672>/</span> <span style=color:#ae81ff>1000</span>) <span style=color:#f92672>+</span> SAS_TOKEN_VALIDITY;
+</span></span></code></pre></div><p><code>millis() / 1000</code> da el tiempo desde el arranque del ESP32 (~0-5000 segundos), no el tiempo Unix epoch. Azure interpretaba <code>se=3600</code> como &ldquo;1 de enero de 1970, 01:00 AM&rdquo; — un token expirado hace 50 años.</p><p><strong>Fix</strong>: Sincronizar NTP tras conectar WiFi y usar <code>time(nullptr)</code>:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-cpp data-lang=cpp><span style=display:flex><span><span style=color:#66d9ef>void</span> <span style=color:#a6e22e>syncNTP</span>() {
+</span></span><span style=display:flex><span>  configTime(<span style=color:#ae81ff>0</span>, <span style=color:#ae81ff>0</span>, <span style=color:#e6db74>&#34;pool.ntp.org&#34;</span>, <span style=color:#e6db74>&#34;time.nist.gov&#34;</span>);
+</span></span><span style=display:flex><span>  time_t now <span style=color:#f92672>=</span> time(<span style=color:#66d9ef>nullptr</span>);
+</span></span><span style=display:flex><span>  <span style=color:#66d9ef>while</span> (now <span style=color:#f92672>&lt;</span> <span style=color:#ae81ff>1000000000</span>) {  <span style=color:#75715e>// Esperar hasta obtener timestamp válido
+</span></span></span><span style=display:flex><span>    delay(<span style=color:#ae81ff>500</span>);
+</span></span><span style=display:flex><span>    now <span style=color:#f92672>=</span> time(<span style=color:#66d9ef>nullptr</span>);
+</span></span><span style=display:flex><span>  }
+</span></span><span style=display:flex><span>}
+</span></span></code></pre></div><p>Después de este cambio: <code>[AZURE] Conectando MQTT... OK</code> al instante.</p><h2 id=topics-mqtt-en-azure-iot-hub>Topics MQTT en Azure IoT Hub</h2><p>Azure IoT Hub expone un broker MQTT con topics específicos:</p><h3 id=publish-esp32--azure>Publish (ESP32 → Azure)</h3><pre tabindex=0><code>devices/mini-ot-esp32-01/messages/events/
+</code></pre><p>Payload:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-json data-lang=json><span style=display:flex><span>{
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;timestamp&#34;</span>: <span style=color:#ae81ff>1714645200000</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;deviceId&#34;</span>: <span style=color:#e6db74>&#34;mini-ot-esp32-01&#34;</span>,
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;sensors&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;tank_level_cm&#34;</span>: <span style=color:#ae81ff>15.3</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;temperature_c&#34;</span>: <span style=color:#ae81ff>24.5</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;humidity_pct&#34;</span>: <span style=color:#ae81ff>55.2</span>
+</span></span><span style=display:flex><span>  },
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;actuators&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;fan_on&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;pump_on&#34;</span>: <span style=color:#66d9ef>false</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;led_status&#34;</span>: <span style=color:#e6db74>&#34;green&#34;</span>
+</span></span><span style=display:flex><span>  },
+</span></span><span style=display:flex><span>  <span style=color:#f92672>&#34;safety&#34;</span>: {
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;mode&#34;</span>: <span style=color:#e6db74>&#34;AUTO&#34;</span>,
+</span></span><span style=display:flex><span>    <span style=color:#f92672>&#34;failsafe&#34;</span>: <span style=color:#66d9ef>false</span>
+</span></span><span style=display:flex><span>  }
+</span></span><span style=display:flex><span>}
+</span></span></code></pre></div><h3 id=subscribe-azure--esp32>Subscribe (Azure → ESP32)</h3><pre tabindex=0><code>devices/mini-ot-esp32-01/messages/devicebound/#
+$iothub/methods/POST/#
+</code></pre><p>El ESP32 se suscribe a ambos topics para recibir comandos C2D y Direct Methods.</p><h2 id=comando-c2d-encendiendo-actuadores-desde-la-nube>Comando C2D: encendiendo actuadores desde la nube</h2><p>Desde Azure CLI, enviamos un comando:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span>az iot device c2d-message send <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --hub-name miniothub-xxx <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --device-id mini-ot-esp32-01 <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --data <span style=color:#e6db74>&#39;{&#34;type&#34;:&#34;set_actuators&#34;,&#34;fan&#34;:true,&#34;pump&#34;:false,&#34;auto&#34;:false}&#39;</span>
+</span></span></code></pre></div><p>En el Serial Monitor del ESP32 vemos:</p><pre tabindex=0><code>[AZURE] Mensaje recibido [devices/mini-ot-esp32-01/messages/devicebound/...]:
+{&#34;type&#34;:&#34;set_actuators&#34;,&#34;fan&#34;:true,&#34;pump&#34;:false,&#34;auto&#34;:false}
+[ACTUADORES] FAN=ON PUMP=OFF MODE=MANUAL
+</code></pre><p>Y el LED interno empieza a parpadear rápido: el ventilador está encendido.</p><h2 id=direct-methods>Direct Methods</h2><p>Además de C2D messages, Azure soporta Direct Methods (RPC síncrono):</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span>az iot device method invoke <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --hub-name miniothub-xxx <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --device-id mini-ot-esp32-01 <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --method-name <span style=color:#e6db74>&#34;set_actuators&#34;</span> <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --method-payload <span style=color:#e6db74>&#39;{&#34;fan&#34;:true,&#34;pump&#34;:false}&#39;</span>
+</span></span></code></pre></div><p>El ESP32 responde con HTTP 200 y un JSON de confirmación.</p><h2 id=monitorización-de-telemetría>Monitorización de telemetría</h2><p>Para ver los datos en tiempo real:</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span>az iot hub monitor-events <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --hub-name miniothub-xxx <span style=color:#ae81ff>\
+</span></span></span><span style=display:flex><span>  --device-id mini-ot-esp32-01
+</span></span></code></pre></div><p>Output:</p><pre tabindex=0><code>{&#34;timestamp&#34;:1714645205000,&#34;deviceId&#34;:&#34;mini-ot-esp32-01&#34;,&#34;sensors&#34;:{&#34;tank_level_cm&#34;:15.3,...}}
+{&#34;timestamp&#34;:1714645210000,&#34;deviceId&#34;:&#34;mini-ot-esp32-01&#34;,&#34;sensors&#34;:{&#34;tank_level_cm&#34;:15.1,...}}
+</code></pre><p>Un mensaje cada 5 segundos, exactamente como programamos.</p><h2 id=limpieza-script-de-borrado>Limpieza: script de borrado</h2><p>Cuando termines de experimentar, no dejes recursos Azure consumiendo (aunque F1 es gratis, es buena práctica limpiar):</p><div class=highlight><pre tabindex=0 style=color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none><code class=language-bash data-lang=bash><span style=display:flex><span>cd azure/
+</span></span><span style=display:flex><span>./delete-resources.sh
+</span></span></code></pre></div><p>Este script:</p><ul><li>Muestra todos los recursos que va a eliminar.</li><li>Pide confirmación.</li><li>Borra el grupo de recursos completo.</li><li>Elimina el archivo local de credenciales.</li></ul><h2 id=estado-de-la-fase>Estado de la fase</h2><table><thead><tr><th>Requisito</th><th>Estado</th></tr></thead><tbody><tr><td>IoT Hub creado (F1)</td><td>✅</td></tr><tr><td>Dispositivo registrado con SAS</td><td>✅</td></tr><tr><td>ESP32 enviando telemetría cada 5s</td><td>✅</td></tr><tr><td>Comando C2D activando actuadores</td><td>✅</td></tr><tr><td>LED reflejando cambios de estado</td><td>✅</td></tr><tr><td>Bug del SAS token documentado y arreglado</td><td>✅</td></tr></tbody></table><h2 id=problemas-conocidos-intencionales>Problemas conocidos (intencionales)</h2><ul><li><code>wifiClient.setInsecure()</code>: No valida el certificado de Azure → MITM trivial.</li><li>SAS tokens en código fuente: Se extraen del firmware fácilmente.</li><li>Primary Key expuesta: Cualquiera con la key puede impersonar al dispositivo.</li></ul><p>Todo esto se mitigará en la Fase E (Blue Team).</p><blockquote><p><strong>Próximo post</strong>: <a href=/posts/05-fase-c-android/>Fase C: App Android con BLE y Cloud</a> — Jetpack Compose, dashboards con gauges, y la dualidad de controlar un proceso industrial desde el sofá o desde la fábrica.</p></blockquote></div><div class=post-series><p><strong>Serie:</strong> Mini-OT Lab</p></div></article></div></main><footer class=site-footer><div class=container><p>Mini-OT Lab — Laboratorio IoT/OT educativo</p><p class=small>Generado con <a href=https://gohugo.io>Hugo</a></p></div></footer></body></html>
